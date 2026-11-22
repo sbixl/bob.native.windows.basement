@@ -36,7 +36,7 @@ buildSetup: |
         }
     }
 
-    if(${Env:TOOLCHAIN_FLAVOUR} -eq "msvc")
+    if(${Env:AUTOCONF_HOST} -eq "x86_64-pc-windows-msvc")
     {
         msvcLoadVcvars -VsInstallDir "$($BOB_TOOL_PATHS["target-toolchain"])"
     }

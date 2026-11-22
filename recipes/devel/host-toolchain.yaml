@@ -1,0 +1,125 @@
+shared: True
+inherit: [lessmsi, filesystem, msvc::buildtools]
+
+buildScript: |
+    # Always build the package from scratch
+    DeleteDirectory ${PWD}
+    # Extract msi and vsix archives
+    $buildToolsDepPath = "$($args[1])"
+    msvcExtractBuildTools $buildToolsDepPath
+
+packageDepends: True
+packageVars: [WINDOWS_SDK_VERSION, MSVC_TOOLSET_VERSION, MSVC_PLATFORM_TOOLSET]
+packageScript: |
+    # Always package from scratch
+    DeleteDirectory ${PWD}\*
+
+    msvcPackageBuildTools "$($args[0])"
+
+    Write-Host "################## Copying Windows SDK ${Env:WINDOWS_SDK_VERSION}"
+    $windows_sdk_dir = "$($args[2])"
+    cp -r -Force  ${windows_sdk_dir}\* .
+
+multiPackage:
+    "":
+        provideTools:
+            host-toolchain: &host-toolchain
+                path: ""
+                environment:
+                    # usual compiler variables
+                    AR: "lib"
+                    AS: "ml64"
+                    CC: "cl"
+                    CPP: "cl"
+                    CXX: "cl"
+                    LD: "link"
+                    NM: "dumpbin"
+                    OBJCOPY: ""
+                    OBJDUMP: "dumpbin"
+                    RANLIB: ""
+                    READELF: "dumpbin"
+                    STRIP: ""
+
+                    # meta information
+                    ARCH: "${ARCH}"
+                    AUTOCONF_HOST: "${AUTOCONF_TARGET}"
+                    TOOLCHAIN_FLAVOUR: msvc
+
+                    CPPFLAGS:   ""
+                    CFLAGS:     ""
+                    CXXFLAGS:   ""
+                    LDFLAGS:    ""
+
+            target-toolchain: *host-toolchain
+
+        multiPackage: &toolchains
+
+            x86_64-pc-windows-msvc:
+
+                Config:
+                    MSVC_TOOLSET:
+                        type: choice
+                        choice:
+                            v142:
+                                help: "Microsoft Visual C++ 2019 (v14.2) toolset"
+                            v143:
+                                help: "Microsoft Visual C++ 2022 (v14.3) toolset"
+                            v145:
+                                help: "Microsoft Visual C++ 2026 (v14.5) toolset"
+                        default: v145
+
+                environment:
+                    ARCH: "x86_64"
+                    AUTOCONF_TARGET: "x86_64-pc-windows-msvc"
+
+                depends:
+                    - if: !expr |
+                        "${MSVC_TOOLSET}" == "v142"
+                      depends:
+                          - name: devel::msvc::vs2019-buildtools-layout
+                            use: [result, environment]
+                            forward: True
+                          - name: devel::win10-sdk
+                            use: [result, environment]
+                            forward: True
+
+                    - if: !expr |
+                        "${MSVC_TOOLSET}" == "v143"
+                      depends:
+                          - name: devel::msvc::vs2022-buildtools-layout
+                            use: [result, environment]
+                            forward: True
+                          - name: devel::win11-sdk
+                            use: [result, environment]
+                            forward: True
+
+                    - if: !expr |
+                        "${MSVC_TOOLSET}" == "v145"
+                      depends:
+                          - name: devel::msvc::vs2026-buildtools-layout
+                            use: [result, environment]
+                            forward: True
+                          - name: devel::win11-sdk
+                            use: [result, environment]
+                            forward: True
+
+    clang:
+        provideTools:
+            target-toolchain:
+                path: ""
+                environment:
+                    AR:     "llvm-ar"
+                    CC:      "clang"
+                    CPP:     "clang-cpp"
+                    CXX:     "clang++"
+                    TOOLCHAIN_FLAVOUR: clang
+
+                dependTools: [llvm, clang]
+
+        multiPackage: *toolchains
+
+provideVars:
+    VS_VERSION: "$VS_VERSION"
+    MSVC_PLATFORM_TOOLSET: "$MSVC_PLATFORM_TOOLSET"
+    MSVC_BUILD_TOOLS_VERSION: $MSVC_BUILD_TOOLS_VERSION
+    WINDOWS_SDK_VERSION: $WINDOWS_SDK_VERSION
