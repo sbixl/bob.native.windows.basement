@@ -4,5 +4,7 @@ scriptLanguage: PowerShell
 windowsPowerShellExecutable: pwsh
 
 plugins:
+    - config
     - multiarch
     - patch
+
