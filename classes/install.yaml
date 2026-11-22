@@ -100,7 +100,7 @@ packageSetup: |
             [String[]]$ExtraArgs = @()
         )
 
-        installCopy $ROOT_DIRECTORY
+        installCopy $ROOT_DIRECTORY @ExtraArgs
     }
 
     function InstallPackageTgt
