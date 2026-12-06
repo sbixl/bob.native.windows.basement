@@ -54,5 +54,7 @@ buildScript: |
                "-DLIBXML2_WITH_XPTR=OFF" `
                "-DLIBXML2_WITH_ZLIB=OFF"
 
-packageScript: |
-    cmakePackageBin
+multiPackage:
+    dev:
+        packageScript: |
+            cmakePackageDev
