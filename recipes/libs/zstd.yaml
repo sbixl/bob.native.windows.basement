@@ -1,0 +1,25 @@
+inherit: [cmake]
+
+metaEnvironment:
+    PKG_VERSION: "1.6.0"
+
+checkoutSCM:
+    -
+        scm: url
+        url: ${GITHUB_MIRROR}/meta/zstd/archive/refs/tags/v$PKG_VERSION.zip
+        digestSHA256: 0294cd016b19b32f063fea37fac182083ebcc3d0c92229afe968b1b646588e79
+
+buildVars: [PKG_VERSION]
+buildScript: |
+    cmakeBuild "$($args[0])/zstd-${Env:PKG_VERSION}" `
+               -DCMAKE_BUILD_TYPE=Release `
+               -DZSTD_BUILD_PROGRAMS=ON `
+               -DZSTD_BUILD_TESTS=OFF `
+               -DZSTD_BUILD_STATIC=ON `
+               -DZSTD_BUILD_SHARED=OFF `
+               -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+multiPackage:
+    dev:
+        packageScript: |
+            cmakePackageDev
