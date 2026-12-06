@@ -1,0 +1,25 @@
+inherit: [cmake]
+
+metaEnvironment:
+    PKG_VERSION: "1.4"
+
+checkoutSCM:
+    -
+        scm: url
+        url: ${GITHUB_MIRROR}/madler/zlib/releases/download/v$PKG_VERSION/zlib14.zip
+        digestSHA256: 38bc7ed1c8ac3c870a159623deacf74a46c393ae1ad23f1dca1ed8e272deb058
+
+buildVars: [PKG_VERSION]
+buildScript: |
+    cmakeBuild "$($args[0])/zlib-${Env:PKG_VERSION}" `
+               -DCMAKE_BUILD_TYPE=Release `
+               -DZLIB_BUILD_TESTING=OFF `
+               -DZLIB_BUILD_SHARED=OFF `
+               -DZLIB_BUILD_STATIC=ON `
+               -DZLIB_INSTALL=ON `
+               -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+multiPackage:
+    dev:
+        packageScript: |
+            cmakePackageDev
