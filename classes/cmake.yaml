@@ -158,8 +158,11 @@ buildSetup: |
             $cmakeArgs += $_OPTIONS
         }
 
-        rm -r -Force install -ErrorAction SilentlyContinue
-        mkdir -Force build, install >$null
+        if ($INSTALL -eq "yes")
+        {
+            rm -r -Force install -ErrorAction SilentlyContinue
+            mkdir -Force build, install >$null
+        }
 
         Check-Command {
             cmake @cmakeArgs
@@ -214,38 +217,46 @@ packageSetup: |
     {
         param (
             [Parameter(Position = 0, mandatory=$false)]
+            [string]$SubInstallDir = "",
+            [Parameter(Position = 1, mandatory=$false)]
             [string[]]$ExtraArgs = @()
         )
 
-        installPackageBin "${_CMAKE_BUILD_PATH}\install" @ExtraArgs
+        installPackageBin "${_CMAKE_BUILD_PATH}\install\$SubInstallDir" @ExtraArgs
     }
 
     function cmakePackageDev
     {
         param (
             [Parameter(Position = 0, mandatory=$false)]
+            [string]$SubInstallDir = "",
+            [Parameter(Position = 1, mandatory=$false)]
             [string[]]$ExtraArgs = @()
         )
 
-        installPackageDev "${_CMAKE_BUILD_PATH}\install" @ExtraArgs
+        installPackageDev "${_CMAKE_BUILD_PATH}\install\$SubInstallDir" @ExtraArgs
     }
 
     function cmakePackageLib
     {
         param (
             [Parameter(Position = 0, mandatory=$false)]
+            [string]$SubInstallDir = "",
+            [Parameter(Position = 1, mandatory=$false)]
             [string[]]$ExtraArgs = @()
         )
 
-        installPackageLib "${_CMAKE_BUILD_PATH}\install" @ExtraArgs
+        installPackageLib "${_CMAKE_BUILD_PATH}\install\$SubInstallDir" @ExtraArgs
     }
 
     function cmakePackageTgt
     {
         param (
             [Parameter(Position = 0, mandatory=$false)]
+            [string]$SubInstallDir = "",
+            [Parameter(Position = 1, mandatory=$false)]
             [string[]]$ExtraArgs = @()
         )
 
-        installPackageTgt "${_CMAKE_BUILD_PATH}\install" @ExtraArgs
+        installPackageTgt "${_CMAKE_BUILD_PATH}\install\$SubInstallDir" @ExtraArgs
     }
