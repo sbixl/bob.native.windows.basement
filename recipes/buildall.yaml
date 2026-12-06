@@ -1,14 +1,6 @@
 inherit: ["basement::rootrecipe"]
 
 depends:
-    - if: !expr |
-        "${ENABLE_VS_BUILDTOOLS_2019}" == "True"
-      depends:
-          - devel::msvc-v142-x86_x64
-    - if: !expr |
-        "${ENABLE_VS_BUILDTOOLS_2022}" == "True"
-      depends:
-          - devel::msvc-v143-x86_x64
     - devel::cross-toolchain-gcc-arm-none-eabi
     - devel::cross-toolchain-gcc-arm-linux-gnueabihf
     - devel::cross-toolchain-gcc-aarch64-none-elf
@@ -25,11 +17,15 @@ depends:
     - if: !expr |
         "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
       depends:
-          - devel::llvm-clang-x86_64-pc-windows-gnu
-          - devel::llvm-clang
-          - devel::llvm-clangd
-          - devel::llvm-clang-format
-          - devel::llvm-clang-tidy
+          - name: devel::llvm-clangd
+            use: [tools]
+            forward: True
+          - name: devel::llvm-clang-format
+            use: [tools]
+            forward: True
+          - name: devel::llvm-clang-tidy
+            use: [tools]
+            forward: True
 
 buildScript: |
     $null
@@ -40,6 +36,24 @@ packageTools:
     - ninja
     - cmake
     - python3
+    - if: !expr |
+          "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      name: llvm
+    - if: !expr |
+          "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      name: lld
+    - if: !expr |
+          "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      name: clang
+    - if: !expr |
+          "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      name: clangd
+    - if: !expr |
+          "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      name: clang-format
+    - if: !expr |
+          "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      name: clang-tidy
     # For Sphinx and Doxygen documentation
     - doxygen
     - graphviz

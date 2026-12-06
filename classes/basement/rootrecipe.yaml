@@ -6,7 +6,7 @@ depends:
       depends:
           # The general native host toolchain is the MSVC compiler.
           # By default the v145 (2026) MSVC toolchain is used
-          - name: devel::msvc-v145-x86_x64
+          - name: devel::host-toolchain-x86_64-pc-windows-msvc
             use: [environment, tools]
             forward: True
           - name: utils::7z
@@ -21,3 +21,15 @@ depends:
           - name: python::pipython3
             use: [tools]
             forward: True
+    - if: !expr |
+        "${ENABLE_X86_64_CLANG_HOST_TOOLCHAIN}" == "True"
+      depends:
+          - name: devel::llvm
+            use: [tools]
+            forward: true
+          - name: devel::llvm-clang
+            use: [tools]
+            forward: true
+          - name: devel::llvm-lld
+            use: [tools]
+            forward: true

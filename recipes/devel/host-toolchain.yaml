@@ -108,13 +108,13 @@ multiPackage:
             target-toolchain:
                 path: ""
                 environment:
-                    AR:     "llvm-ar"
-                    CC:      "clang"
-                    CPP:     "clang-cpp"
-                    CXX:     "clang++"
+                    AR: "llvm-ar"
+                    CC: "clang"
+                    CPP: "clang-cpp"
+                    CXX: "clang++"
                     TOOLCHAIN_FLAVOUR: clang
 
-                dependTools: [llvm, clang]
+                dependTools: [llvm, clang, lld]
 
         multiPackage: *toolchains
 

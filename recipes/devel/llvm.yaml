@@ -1,5 +1,5 @@
 shared: True
-inherit: [cmake, python3, filesystem]
+inherit: [python3, llvm-build, llvm-distribution]
 
 metaEnvironment:
     PKG_VERSION: "23.1.3"
@@ -12,10 +12,6 @@ checkoutSCM:
         url: ${GITHUB_MIRROR}/llvm/llvm-project/releases/download/llvmorg-${PKG_VERSION}/llvm-project-${PKG_VERSION}.src.tar.xz
         digestSHA256: c44186a7762ed28954be72e5ff6df9808e0779d4f1bf014ecc4e7e211d31ee34
         extract: no
-
-depends:
-    # link libxml2 to make lld-link not require mt.exe on Windows
-    - devel::llvm::libxml2
 
 checkoutToolsWeak: [7z]
 checkoutVars: [PKG_VERSION]
@@ -57,228 +53,142 @@ checkoutScript: |
     rm -r -Force "${ExternalSourceDirectory}\llvm-project-${Env:PKG_VERSION}.src"
     rm -r -Force llvm-project-${Env:PKG_VERSION}.src.tar
 
-buildVarsWeak: [BOB_PACKAGE_NAME]
-buildVars: [LLVM_TARGETS, LLVM_PROJECTS, LLVM_RUNTIMES]
-buildScript: |
-    $SourceDirectory = "${Drive}\.bob\llvm\src\llvm"
-
-    function createBuildDirectory
-    {
-        # The same hack that applies to the source directory also applies to the build directory.
-        $Drive = Split-Path -Qualifier (Get-Location)
-
-        # Calculate a unique build path (use sha1 hash of the package to be build)
-        $sha1 = [System.Security.Cryptography.SHA1]::Create()
-        $bytes = [System.Text.Encoding]::UTF8.GetBytes(${Env:BOB_PACKAGE_NAME})
-        # shorten the sah1 checksum to eight numbers (to still have a 'short' path)
-        $hash = $sha1.ComputeHash($bytes)
-        $build_dir = [BitConverter]::ToUInt32($hash, 0) % 100000000
-
-        $ExternalBuildPath="${Drive}\.bob\llvm\${build_dir}"
-
-        DeleteDirectory ${ExternalBuildPath}
-
-        mkdir -p ${ExternalBuildPath} -ErrorAction SilentlyContinue > $null
-
-        return $ExternalBuildPath
-    }
-
-    function createBuildLinks
-    {
-        Param(
-            [Parameter(Position = 0, mandatory=$true)]
-            [String]$ExternalBuildPath
-        )
-
-        New-Item -ItemType SymbolicLink -Path "${PWD}\build"   -Target "${ExternalBuildPath}\build" > $null
-        New-Item -ItemType SymbolicLink -Path "${PWD}\install" -Target "${ExternalBuildPath}\install" > $null
-    }
-
-    function buildClang
-    {
-        $compilerArgs = @()
-        $LibXml2_IncludeDir = "$($BOB_DEP_PATHS["devel::llvm::libxml2"])\usr\include\libxml2".Replace("\","/")
-        $LibXml2_LibDir     = "$($BOB_DEP_PATHS["devel::llvm::libxml2"])\usr\lib\libxml2s.lib".Replace("\","/")
-
-        if($BOB_TOOL_PATHS.ContainsKey("first-stage-clang"))
-        {
-            # CMake expects the paths that specifies the compiler and linker to be with forward slash.
-            $TOOLCHAIN_DIR="$($BOB_TOOL_PATHS["first-stage-clang"])".Replace("\","/")
-            $AR="$TOOLCHAIN_DIR/llvm-lib"
-            $MT="$TOOLCHAIN_DIR/llvm-mt"
-            $RC="$TOOLCHAIN_DIR/llvm-rc"
-
-            $compilerArgs = @(
-                "-DCMAKE_C_COMPILER=clang-cl"
-                "-DCMAKE_CXX_COMPILER=clang-cl"
-                "-DCMAKE_LINKER=lld-link"
-                "-DCMAKE_AR=$AR"
-                "-DCMAKE_MT=$MT"
-                "-DCMAKE_RC_COMPILER=$RC"
-                '-DCMAKE_C_FLAGS=-DLIBXML_STATIC -fuse-ld=lld -Wno-backend-plugin'
-                '-DCMAKE_CXX_FLAGS=-DLIBXML_STATIC -fuse-ld=lld -Wno-backend-plugin'
-            )
-        }
-        else
-        {
-            $compilerArgs = @(
-                '-DCMAKE_C_FLAGS=-DLIBXML_STATIC'
-                '-DCMAKE_CXX_FLAGS=-DLIBXML_STATIC'
-            )
-        }
-
-        $ExternalBuildPath= createBuildDirectory
-
-        pushd ${ExternalBuildPath}
-
-        # note: The CMAKE_*_LINKER_FLAGS to disable the manifest come from research
-        #       on fixing a build reliability issue on the build server, please
-        #       see https://github.com/llvm/llvm-project/pull/82393 and
-        #       https://discourse.llvm.org/t/rfc-future-of-windows-pre-commit-ci/76840/40
-        #       for further information.
-        cmakeBuild "$SourceDirectory" `
-                   -DCMAKE_BUILD_TYPE=Release `
-                   -DCMAKE_EXE_LINKER_FLAGS="/MANIFEST:NO" `
-                   -DCMAKE_MODULE_LINKER_FLAGS="/MANIFEST:NO" `
-                   -DCMAKE_SHARED_LINKER_FLAGS="/MANIFEST:NO" `
-                   -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON `
-                   -DLIBXML2_INCLUDE_DIR="$LibXml2_IncludeDir" `
-                   -DLIBXML2_LIBRARY="$LibXml2_LibDir" `
-                   -DLIBCLANG_BUILD_STATIC=ON `
-                   -DLLVM_PARALLEL_LINK_JOBS=2 `
-                   -DLLVM_TARGETS_TO_BUILD="${Env:LLVM_TARGETS}" `
-                   -DLLVM_ENABLE_PROJECTS="${Env:LLVM_PROJECTS}" `
-                   -DLLVM_ENABLE_RUNTIMES="${Env:LLVM_RUNTIMES}" `
-                   -DLLVM_ENABLE_LIBXML2=FORCE_ON `
-                   -DLLVM_INCLUDE_BENCHMARKS=OFF `
-                   -DLLVM_INCLUDE_DOCS=OFF `
-                   -DLLVM_INCLUDE_EXAMPLES=OFF `
-                   -DLLVM_INCLUDE_TESTS=OFF `
-                   -DLLVM_ENABLE_RPMALLOC=ON `
-                   -DCLANG_ENABLE_LIBXML2=OFF `
-                   -DPython3_FIND_REGISTRY=NEVER `
-                   @compilerArgs `
-                   @args
-        popd
-
-        createBuildLinks $ExternalBuildPath
-    }
+Config:
+    LLVM_TARGETS:
+        default: "AArch64;ARM;RISCV;X86"
+        help: "Semicolon-separated list of target architectures to build."
+    LLVM_PROJECTS:
+        default: ""
+        help: "Semicolon-separated list of LLVM projects to build."
+    LLVM_RUNTIMES:
+        default: ""
+        help: "Semicolon-separated list of LLVM runtimes to build."
 
 multiPackage:
 
+    # Build minimal (X86 Host) first stage toolchain using the MSVC Compiler and linker.
+    # This is required to build the full LLVM toolchain with Clang.
+    first-stage-clang:
+
+        privateEnvironment:
+            LLVM_TARGETS: "Native"
+            LLVM_PROJECTS: "clang;lld"
+
+        buildVars: [LLVM_TARGETS, LLVM_PROJECTS, LLVM_RUNTIMES]
+        buildScript: |
+            llvmBuild -SourcePath "${SourceRootDirectory}\llvm" `
+                      -ShowDebug $true `
+                      -Distributions @{} `
+                      -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON `
+                      -DLLVM_TARGETS_TO_BUILD="${Env:LLVM_TARGETS}" `
+                      -DLLVM_ENABLE_PROJECTS="${Env:LLVM_PROJECTS}" `
+                      -DLLVM_ENABLE_RUNTIMES="${Env:LLVM_RUNTIMES}" `
+                      -DLLVM_INCLUDE_BENCHMARKS=OFF `
+                      -DLLVM_INCLUDE_DOCS=OFF `
+                      -DLLVM_INCLUDE_EXAMPLES=OFF `
+                      -DLLVM_ENABLE_RPMALLOC=ON `
+                      -DPython3_FIND_REGISTRY=NEVER `
+                      -DLIBCLANG_BUILD_STATIC=ON
+
+        packageScript: |
+            cmakePackageBin
+
+        provideTools:
+            first-stage-clang: "usr/bin"
+
     "":
 
-        Config:
-            LLVM_TARGETS:
-                default: "AArch64;ARM;RISCV;X86"
-                help: "Semicolon-separated list of target architectures to build."
-            LLVM_PROJECTS:
-                default: ""
-                help: "Semicolon-separated list of LLVM projects to build."
-            LLVM_RUNTIMES:
-                default: ""
-                help: "Semicolon-separated list of LLVM runtimes to build."
+        privateEnvironment:
+            LLVM_PROJECTS: "clang;clang-tools-extra;lld"
+
+        depends:
+            - name: devel::llvm-first-stage-clang
+              use: [tools]
+
+        # use Clang with MSVC-like command-line to build the LLVM components.
+        buildVars: [LLVM_TARGETS, LLVM_PROJECTS, LLVM_RUNTIMES]
+        buildTools: [first-stage-clang]
+        buildScript: |
+            $LLVM_llvm_DISTRIBUTION_COMPONENTS =
+
+            $distributions = [ordered]@{
+                "llvm" = ConvertTo-LlvmDistributionComponents `
+                            -Components @(
+                                $LLVM_BINARY_TOOLS
+                                $LLVM_CODEGEN_TOOLS
+                                $LLVM_BUILD_TOOLS
+                                $LLVM_WINDOWS_TOOLS
+                                $LLVM_DEBUG_TOOLS
+                                $LLVM_PROFILING_TOOLS
+                            )
+                "lld" = "lld"
+                "clang" = "clang"
+                "clangd" = "clangd"
+                "clang-format" = "clang-format"
+                "clang-tidy" = "clang-tidy"
+            }
+
+            llvmBuild -SourcePath "${SourceRootDirectory}\llvm" `
+                      -ShowDebug $true `
+                      -Distributions $distributions `
+                      -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON `
+                      -DLLVM_TARGETS_TO_BUILD="${Env:LLVM_TARGETS}" `
+                      -DLLVM_ENABLE_PROJECTS="${Env:LLVM_PROJECTS}" `
+                      -DLLVM_ENABLE_RUNTIMES="${Env:LLVM_RUNTIMES}" `
+                      -DLLVM_INCLUDE_BENCHMARKS=OFF `
+                      -DLLVM_INCLUDE_DOCS=OFF `
+                      -DLLVM_INCLUDE_EXAMPLES=OFF `
+                      -DPython3_FIND_REGISTRY=NEVER
 
         multiPackage:
-            # Build minimal (X86 Host) first stage toolchain using the MSVC Compiler and linker.
-            # This is required to build the full LLVM toolchain with Clang.
-            first-stage-clang:
-
-                privateEnvironment:
-                    LLVM_TARGETS: "X86"
-                    LLVM_PROJECTS: "clang;lld"
-
-                buildScript: |
-                    buildClang -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON
-
-                packageScript: |
-                    cmakePackageBin
-
-                provideTools:
-                    first-stage-clang: "usr/bin"
-
             "":
-                depends:
-                    - name: devel::llvm-first-stage-clang
-                      use: [tools]
-
-                # use Clang with MSVC-like command-line to build the LLVM Core component
-                buildTools: [first-stage-clang]
-                buildScript: |
-
-                    # CMake expects the paths that specifies the compiler and linker to be with forward slash.
-                    $TOOLCHAIN_DIR="$($BOB_TOOL_PATHS["first-stage-clang"])".Replace("\","/")
-                    $AR="$TOOLCHAIN_DIR/llvm-lib"
-                    $MT="$TOOLCHAIN_DIR/llvm-mt"
-                    $RC="$TOOLCHAIN_DIR/llvm-rc"
-
-                    $ExternalBuildPath= createBuildDirectory
-
-                    pushd ${ExternalBuildPath}
-
-                    cmakeBuild "$SourceDirectory" `
-                               -DCMAKE_BUILD_TYPE=Release `
-                               -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON `
-                               -DCMAKE_C_COMPILER=clang-cl `
-                               -DCMAKE_CXX_COMPILER=clang-cl `
-                               -DCMAKE_LINKER=lld-link `
-                               -DCMAKE_AR="$AR" `
-                               -DCMAKE_MT="$MT" `
-                               -DCMAKE_RC_COMPILER="$RC" `
-                               -DCMAKE_C_FLAGS="-DLIBXML_STATIC -fuse-ld=lld -Wno-backend-plugin" `
-                               -DCMAKE_CXX_FLAGS="-DLIBXML_STATIC -fuse-ld=lld -Wno-backend-plugin" `
-                               -DLLVM_PARALLEL_LINK_JOBS=2 `
-                               -DLLVM_TARGETS_TO_BUILD="${Env:LLVM_TARGETS}" `
-                               -DLLVM_ENABLE_PROJECTS="${Env:LLVM_PROJECTS}" `
-                               -DLLVM_ENABLE_RUNTIMES="${Env:LLVM_RUNTIMES}" `
-                               -DLLVM_INCLUDE_BENCHMARKS=OFF `
-                               -DLLVM_INCLUDE_DOCS=OFF `
-                               -DLLVM_INCLUDE_EXAMPLES=OFF `
-                               -DLLVM_INCLUDE_TESTS=OFF `
-                               -DLIBXML2_INCLUDE_DIR="$LibXml2_IncludeDir" `
-                               -DLIBXML2_LIBRARY="$LibXml2_LibDir" `
-                               -DLLVM_INSTALL_UTILS=ON `
-                               -DPython3_FIND_REGISTRY=NEVER
-
-                    popd
-
-                    createBuildLinks $ExternalBuildPath
-
                 packageScript: |
-                    cmakePackageBin
+                    cmakePackageBin "llvm"
 
                 provideTools:
                     llvm: usr/bin
 
-    "clang":
-        depends:
-            - name: devel::llvm-first-stage-clang
-              use: [tools]
-            - name: devel::llvm
-              use: [tools]
+            "clang":
+                packageScript: |
+                    cmakePackageBin "clang"
+                    #installCopy "$($args[0])\install" @(
+                    #                "usr\bin\clang++.exe",
+                    #                "usr\bin\clang-cl.exe",
+                    #                "usr\bin\clang-cpp.exe",
+                    #                "usr\bin\ld.lld.exe",
+                    #                "usr\bin\lld.exe",
+                    #                "usr\bin\lld-link.exe",
+                    #                "usr\bin\wasm-ld.exe",
+                    #                "usr\lib\clang"
+                    #            )
 
-        buildTools: [first-stage-clang, llvm]
-        buildScript: |
-            $SourceDirectory = "${Drive}\.bob\llvm\src\clang"
+                provideTools:
+                    clang: usr/bin
 
-            # CMake expects the paths that specifies the compiler and linker to be with forward slash.
-            $HostToolchainDir="$($BOB_TOOL_PATHS["first-stage-clang"])".Replace("\","/")
+            "lld":
+                packageScript: |
+                    cmakePackageBin "lld"
 
-            buildClang -DLLVM_NATIVE_TOOL_DIR="$HostToolchainDir" `
-                       -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON `
-                       -DLLVM_ENABLE_LLD=ON `
-                       -i clang
+                provideTools:
+                    lld: usr/bin
 
-        packageScript: |
-            installCopy "$($args[0])\install" @(
-                            "usr\bin\clang++.exe",
-                            "usr\bin\clang-cl.exe",
-                            "usr\bin\clang-cpp.exe",
-                            "usr\bin\ld.lld.exe",
-                            "usr\bin\lld.exe",
-                            "usr\bin\lld-link.exe",
-                            "usr\bin\wasm-ld.exe",
-                            "usr\lib\clang"
-                        )
-        provideTools:
-            clang: "usr/bin"
+            "clangd":
+                packageScript: |
+                    cmakePackageBin "clangd"
+
+                provideTools:
+                    clangd: usr/bin
+
+            "clang-format":
+                packageScript: |
+                    cmakePackageBin "clang-format"
+
+                provideTools:
+                    clang-format: usr/bin
+
+            "clang-tidy":
+                packageScript: |
+                    cmakePackageBin "clang-tidy"
+
+                provideTools:
+                    clang-tidy: usr/bin

@@ -1,0 +1,80 @@
+buildSetup: |
+    # Binary Utilities / Object File Tools
+    $LLVM_BINARY_TOOLS = @(
+        'llvm-ar'
+        'llvm-cxxfilt'
+        'llvm-dlltool'
+        'llvm-lib'
+        'llvm-nm'
+        'llvm-objcopy'
+        'llvm-objdump'
+        'llvm-ranlib'
+        'llvm-readelf'
+        'llvm-readobj'
+        'llvm-size'
+        'llvm-strings'
+        'llvm-strip'
+    )
+
+    # Assembler / Disassembler / Linker
+    $LLVM_CODEGEN_TOOLS = @(
+        'llvm-as'
+        'llvm-cat'
+        'llvm-dis'
+        'llvm-link'
+        'llc'
+        'lli'
+        'opt'
+    )
+
+    # Debugging / Symbol Tools
+    $LLVM_DEBUG_TOOLS = @(
+        'dsymutil'
+        'llvm-gsymutil'
+        'llvm-pdbutil'
+    )
+
+    # Profiling / Coverage
+    $LLVM_PROFILING_TOOLS = @(
+        'llvm-cov'
+        'llvm-profdata'
+        'llvm-xray'
+    )
+
+
+    #'llvm-ctxprof-util'
+    #'llvm-lto'
+
+    # Build System / Configuration
+    $LLVM_BUILD_TOOLS = @(
+        'llvm-config'
+        'llvm-dwp'
+        'llvm-ifs'
+    )
+
+    # Windows Tools
+    $LLVM_WINDOWS_TOOLS = @(
+        'llvm-mt'
+        'llvm-rc'
+        'llvm-windres'
+    )
+
+    # Miscellaneous
+    $LLVM_MISC_TOOLS = @(
+        'llvm-diff'
+    )
+
+    function ConvertTo-LlvmDistributionComponents {
+        param(
+            [Parameter(Mandatory)]
+            [object[]]$Components
+        )
+
+        $Flattened = @(
+            foreach ($Component in $Components) {
+                $Component
+            }
+        )
+
+        return ($Flattened | Sort-Object -Unique) -join ';'
+    }

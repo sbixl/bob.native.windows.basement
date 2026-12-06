@@ -1,0 +1,216 @@
+inherit: [cmake, filesystem]
+
+environment:
+    KEEP_BUILD_DIRECTORY: "True"
+
+depends:
+    # link libxml2 to make lld-link not require mt.exe on Windows
+    - libs::libxml2-dev
+    - libs::zlib-dev
+    - libs::zstd-dev
+
+buildVarsWeak: [BOB_PACKAGE_NAME, KEEP_BUILD_DIRECTORY]
+buildSetup: |
+    function llvmAddCompilerFlags
+    {
+        Param(
+            [string[]]$CFlags = @(),
+            [string[]]$CXXFlags = @()
+        )
+
+        $script:LLVM_C_FLAGS += $CFlags
+        $script:LLVM_CXX_FLAGS += $CXXFlags
+    }
+
+    $Drive = Split-Path -Qualifier (Get-Location)
+    $script:SourceRootDirectory="${Drive}\.bob\llvm\src"
+
+    $script:LIBXML2_INCLUDE_DIR = "$($BOB_DEP_PATHS["libs::libxml2-dev"])\usr\include\libxml2".Replace("\", "/")
+    $script:LIBXML2_LIB_DIR = "$($BOB_DEP_PATHS["libs::libxml2-dev"])\usr\lib\libxml2s.lib".Replace("\", "/")
+
+    $ZLIB_INCLUDE_DIR = "$($BOB_DEP_PATHS["libs::zlib-dev"])\usr\include".Replace("\", "/")
+    $ZLIB_LIBRARY = "$($BOB_DEP_PATHS["libs::zlib-dev"])\usr\lib\libzs.lib".Replace("\", "/")
+    $ZLIB_LIBRARY_RELEASE = "$($BOB_DEP_PATHS["libs::zlib-dev"])\usr\lib\libzs.lib".Replace("\", "/")
+
+    $ZSTD_INCLUDE_DIR = "$($BOB_DEP_PATHS["libs::zstd-dev"])\usr\include".Replace("\", "/")
+    $ZSTD_LIBRARY = "$($BOB_DEP_PATHS["libs::zstd-dev"])\usr\lib\zstd_static.lib".Replace("\", "/")
+
+    $script:LLVM_C_FLAGS = @()
+    $script:LLVM_CXX_FLAGS = @()
+
+    $script:LLVM_COMMON_CMAKE_FLAGS = @(
+        "-DCMAKE_BUILD_TYPE=Release"
+        "-DCMAKE_EXE_LINKER_FLAGS=/MANIFEST:NO"
+        "-DCMAKE_MODULE_LINKER_FLAGS=/MANIFEST:NO"
+        "-DCMAKE_SHARED_LINKER_FLAGS=/MANIFEST:NO"
+        "-DLIBXML2_INCLUDE_DIR=$LIBXML2_INCLUDE_DIR"
+        "-DLIBXML2_LIBRARY=$LIBXML2_LIB_DIR"
+        "-DZLIB_INCLUDE_DIR=$ZLIB_INCLUDE_DIR"
+        "-DZLIB_LIBRARY=$ZLIB_LIBRARY"
+        "-DZLIB_LIBRARY_RELEASE=$ZLIB_LIBRARY_RELEASE"
+        "-Dzstd_INCLUDE_DIR=$ZSTD_INCLUDE_DIR"
+        "-Dzstd_LIBRARY=$ZSTD_LIBRARY"
+        "-DLLVM_PARALLEL_LINK_JOBS=2"
+        "-DLLVM_ENABLE_LIBXML2=FORCE_ON"
+        "-DLLVM_INCLUDE_TESTS=OFF"
+    )
+
+    $buildArgs = @()
+    if($BOB_TOOL_PATHS.ContainsKey("first-stage-clang"))
+    {
+        # CMake expects the paths that specifies the compiler and linker to be with forward slash.
+        $TOOLCHAIN_DIR="$($BOB_TOOL_PATHS["first-stage-clang"])".Replace("\","/")
+        $AR="$TOOLCHAIN_DIR/llvm-lib"
+        $MT="$TOOLCHAIN_DIR/llvm-mt"
+        $RC="$TOOLCHAIN_DIR/llvm-rc"
+
+        $buildArgs = @(
+            "-DCMAKE_C_COMPILER=clang-cl"
+            "-DCMAKE_CXX_COMPILER=clang-cl"
+            "-DCMAKE_LINKER=lld-link"
+            "-DCMAKE_AR=$AR"
+            "-DCMAKE_MT=$MT"
+            "-DCMAKE_RC_COMPILER=$RC"
+        )
+        llvmAddCompilerFlags `
+            -CFlags @("-DLIBXML_STATIC", "-fuse-ld=lld", "-Wno-backend-plugin") `
+            -CXXFlags @("-DLIBXML_STATIC", "-fuse-ld=lld", "-Wno-backend-plugin")
+    }
+    else
+    {
+        llvmAddCompilerFlags -CFlags "-DLIBXML_STATIC" -CXXFlags "-DLIBXML_STATIC"
+    }
+
+    $LLVM_COMMON_CMAKE_FLAGS += $buildArgs
+
+    function __llvmCreateBuildDirectory
+    {
+        # The same hack that applies to the source directory also applies to the build directory.
+        $Drive = Split-Path -Qualifier (Get-Location)
+
+        # Calculate a unique build path (use sha1 hash of the package to be build)
+        $sha1 = [System.Security.Cryptography.SHA1]::Create()
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes(${Env:BOB_PACKAGE_NAME})
+        # shorten the sah1 checksum to eight numbers (to still have a 'short' path)
+        $hash = $sha1.ComputeHash($bytes)
+        $build_dir = [BitConverter]::ToUInt32($hash, 0) % 100000000
+
+        $ExternalBuildPath="${Drive}\.bob\llvm\${build_dir}"
+
+        if (${Env:KEEP_BUILD_DIRECTORY} -eq "True")
+        {
+            Write-Host "Keep build directory..."
+        }
+        else
+        {
+            DeleteDirectory ${ExternalBuildPath}
+        }
+
+        mkdir -p ${ExternalBuildPath} -ErrorAction SilentlyContinue > $null
+
+        return $ExternalBuildPath
+    }
+
+    function __llvmCreateBuildLinks
+    {
+        Param(
+            [Parameter(Position = 0, mandatory=$true)]
+            [String]$ExternalBuildPath
+        )
+
+        New-Item -ItemType SymbolicLink -Path "${PWD}\build"   -Target "${ExternalBuildPath}\build" > $null
+        New-Item -ItemType SymbolicLink -Path "${PWD}\install" -Target "${ExternalBuildPath}\install" > $null
+    }
+
+    function llvmBuild
+    {
+        Param(
+            [Parameter(Position = 0, mandatory=$true)]
+            [String]$SourcePath,
+            [Parameter(Position = 1, mandatory=$false)]
+            [bool]$ShowDebug = $false,
+            [Parameter(Position = 2, mandatory=$false)]
+            [System.Collections.IDictionary]$Distributions = @{},
+            [Parameter(ValueFromRemainingArguments=$true)]
+            [String[]]$AdditionalCMakeArgs = @()
+        )
+
+        $ExternalBuildPath = __llvmCreateBuildDirectory
+        $cmakeArgs = @($LLVM_COMMON_CMAKE_FLAGS)
+        if ($script:LLVM_C_FLAGS.Count -gt 0)
+        {
+            $cmakeArgs += "-DCMAKE_C_FLAGS=$($script:LLVM_C_FLAGS -join ' ')"
+        }
+        if ($script:LLVM_CXX_FLAGS.Count -gt 0)
+        {
+            $cmakeArgs += "-DCMAKE_CXX_FLAGS=$($script:LLVM_CXX_FLAGS -join ' ')"
+        }
+        $cmakeArgs += $AdditionalCMakeArgs
+
+        if ($Distributions.Count -gt 0)
+        {
+            $LLVM_DISTRIBUTIONS = @()
+            foreach ($item in $Distributions.GetEnumerator())
+            {
+                $LLVM_DISTRIBUTIONS += $item.Key
+                $cmakeArgs += "-DLLVM_$($item.Key)_DISTRIBUTION_COMPONENTS=$($item.Value -join ';')"
+            }
+            $cmakeArgs += "-DLLVM_DISTRIBUTIONS=$($LLVM_DISTRIBUTIONS -join ';')"
+        }
+
+        if ($ShowDebug)
+        {
+            Write-Host
+            Write-Host "-------------------------------------------------"
+            Write-Host "Using CMake Arguments: "
+            Write-Host "-------------------------------------------------"
+            Write-Host
+            foreach ($cmakeArg in $cmakeArgs)
+            {
+                Write-Host $cmakeArg
+            }
+            Write-Host
+            Write-Host "-------------------------------------------------"
+            Write-Host
+        }
+
+        pushd ${ExternalBuildPath}
+
+        if ($Distributions.Count -eq 0)
+        {
+            $Env:DESTDIR="$PWD\install"
+            cmakeBuild -m install -n "$SourcePath" @cmakeArgs
+            rm Env:DESTDIR
+        }
+        else
+        {
+            foreach ($item in $Distributions.GetEnumerator())
+            {
+                $Env:DESTDIR = "$PWD\install\$($item.Key)"
+                Write-Host $Env:DESTDIR
+                cmakeBuild -m install-$($item.Key)-distribution -n "$SourcePath" @cmakeArgs
+                rm Env:DESTDIR
+            }
+        }
+        popd
+
+        __llvmCreateBuildLinks $ExternalBuildPath
+    }
+
+packageSetup: |
+    function llvmInstall
+    {
+        Param(
+            [Alias("B")]
+            [string] $BuildDir = ".",
+            [Alias("C")]
+            [String] $Target = ""
+        )
+
+        $Env:DESTDIR="$PWD"
+
+        Check-Command {
+            cmake --build $BuildDir --target $Target
+        }
+        rm Env:DESTDIR
+    }
