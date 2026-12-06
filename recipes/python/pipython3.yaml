@@ -7,10 +7,16 @@ metaEnvironment:
     SETUPTOOLS_VERSION: "84.0.0"
     WHEEL_VERSION:      "0.48.0"
 
+environment:
+    # Python 3.14.x does not currently compile with the Visual Studio 2026
+    # toolchain (MSVC v14.5). Therefore, MSVC v14.3 (Visual Studio 2022) is
+    # used as fallback.
+    MSVC_TOOLSET: "v143"
+
 depends:
     - name: python::pipython3-minimal
       use: [tools]
-    - name: devel::msvc-v143-x86_x64
+    - name: devel::host-toolchain-x86_64-pc-windows-msvc
       use: [environment, tools]
 
 checkoutSCM:
@@ -194,6 +200,3 @@ provideTools:
         # because we do not use the default stdLib directory "lib"
         libs: ["usr/lib"]
         netAccess: True
-        environment:
-            # the python platform library require this environment variable
-            PROCESSOR_ARCHITECTURE: "${PROCESSOR_ARCHITECTURE}"
